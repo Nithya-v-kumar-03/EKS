@@ -1,0 +1,100 @@
+https://github.com/iam-veeramalla/aws-devops-zero-to-hero/blob/main/day-22/installing-eks.md
+
+Install Kubectl
+sudo snap install kubectl --classic
+kubectl version --client
+
+
+Install EKSctl
+----Run the following in your terminal:--------
+ARCH=amd64
+PLATFORM=$(uname -s)_$ARCH
+# Download the latest eksctl release
+curl -sLO "https://github.com/eksctl-io/eksctl/releases/latest/download/eksctl_${PLATFORM}.tar.gz"
+# Optional: verify the download using checksum
+curl -sL "https://github.com/eksctl-io/eksctl/releases/latest/download/eksctl_checksums.txt" \
+  | grep $PLATFORM | sha256sum --check
+# Extract the binary and move it into your PATH
+tar -xzf eksctl_${PLATFORM}.tar.gz -C /tmp && rm eksctl_${PLATFORM}.tar.gz
+sudo install -m 0755 /tmp/eksctl /usr/local/bin && rm /tmp/eksctl
+
+Verify Installation
+eksctl version
+
+Install AWS cli
+sudo snap install aws-cli --classic
+aws --version
+aws configuration
+#provide the access key n secret access key
+
+
+Create cluster
+eksctl create cluster --name demo-cluster --region ap-south-1 --fargate
+
+Update kubecongig to access resource easily
+ eks % aws eks update-kubeconfig --name demo-cluster --region ap-south-1
+
+Create Fargate profile
+eksctl create fargateprofile \
+    --cluster demo-cluster \
+    --region ap-south-1 \
+    --name alb-sample-app \
+    --namespace game-2048         (creating new namespace u can see under cluster>>compute>>farget profile i.e creating new namespace)
+
+Deploy the deployment, service and Ingress(configuring ingress)
+kubectl apply -f https://raw.githubusercontent.com/kubernetes-sigs/aws-load-balancer-controller/v2.5.4/docs/examples/2048/2048_full.yaml
+
+Kubectl get ingress -n game-2048
+ingress controller>>ingress-2048>>load balancer
+
+To deploy ingress controller in order to configure LB
+we need IAM OIDC provider is because ALB controller(pod) that needs to talk with ALB which is nothing but aes resource so we need to run below command 
+oidc_id=$(aws eks describe-cluster --name demo-cluster --query "cluster.identity.oidc.issuer" --output text | cut -d '/' -f 5)
+---It will be integrated if not run below command-----
+eksctl utils associate-iam-oidc-provider --cluster $cluster_name --approve
+
+ALB controller to access the aws services such as ALB(creating IAM policy n IAM role)
+Download IAM policy
+curl -O https://raw.githubusercontent.com/kubernetes-sigs/aws-load-balancer-controller/v2.11.0/docs/install/iam_policy.json
+
+Create IAM Policy
+aws iam create-policy \
+    --policy-name AWSLoadBalancerControllerIAMPolicy \
+    --policy-document file://iam_policy.json
+
+Create IAM Role
+eksctl create iamserviceaccount \
+  --cluster=demo-cluster \
+  --namespace=kube-system \
+  --name=aws-load-balancer-controller \
+  --role-name AmazonEKSLoadBalancerControllerRole \
+  --attach-policy-arn=arn:aws:iam::647829528635:policy/AWSLoadBalancerControllerIAMPolicy \
+  --approve
+
+Deploy ALB controller
+Add helm repo
+helm repo add eks https://aws.github.io/eks-charts
+
+Update the repo
+helm repo update eks
+
+Install
+
+helm install aws-load-balancer-controller eks/aws-load-balancer-controller -n kube-system \
+  --set clusterName=demo-cluster \
+  --set serviceAccount.create=false \
+  --set serviceAccount.name=aws-load-balancer-controller \
+  --set region=ap-south-1 \
+  --set vpcId=<your-vpc-id>  (vpc---cluster>>networking>>under that VPC)
+
+Verify that the deployments are running.
+kubectl get deployment -n kube-system aws-load-balancer-controller
+
+kubectl get deploy -n kube-system
+One the 2/2 is done check the ALB is active then copy the copy the DNS name n paste it in browser
+
+delete the cluster
+ eksctl delete cluster --name demo-cluster --region ap-south-1
+
+
+
